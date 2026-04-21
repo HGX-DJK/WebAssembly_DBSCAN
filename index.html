@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WASM Analysis Tools</title>
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+        body {
+            font-family: system-ui, -apple-system, sans-serif;
+            max-width: 800px;
+            margin: 50px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        h1 {
+            color: #333;
+            margin-bottom: 30px;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        .tab-container {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 20px;
+        }
+        .tab-btn {
+            padding: 10px 20px;
+            border: none;
+            background: #e0e0e0;
+            border-radius: 6px 6px 0 0;
+            cursor: pointer;
+            font-size: 14px;
+        }
+        .tab-btn.active {
+            background: #4a9eff;
+            color: white;
+        }
+        .tab-content {
+            display: none;
+        }
+        .tab-content.active {
+            display: block;
+        }
+        input[type="file"] {
+            display: none;
+        }
+        .file-label {
+            display: inline-block;
+            padding: 12px 24px;
+            background: #4a9eff;
+            color: white;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 16px;
+            margin-bottom: 20px;
+        }
+        .file-label:hover {
+            background: #3a8eef;
+        }
+        .btn-upload {
+            display: inline-block;
+            padding: 12px 24px;
+            background: #28a745;
+            color: white;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 16px;
+            margin-left: 10px;
+        }
+        .btn-upload:hover {
+            background: #218838;
+        }
+        .btn-upload:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+        }
+        .file-name {
+            margin: 15px 0;
+            color: #666;
+        }
+        .result {
+            margin-top: 20px;
+            padding: 15px;
+            background: #f8f9fa;
+            border-radius: 6px;
+            display: none;
+        }
+        .result.show {
+            display: block;
+        }
+        .result-item {
+            margin: 10px 0;
+        }
+        .result-label {
+            font-weight: 600;
+            color: #333;
+        }
+        .result-value {
+            color: #666;
+            word-break: break-all;
+        }
+        .result-value pre {
+            margin: 5px 0 0 0;
+            padding: 10px;
+            background: #eee;
+            border-radius: 4px;
+            max-height: 200px;
+            overflow: auto;
+            white-space: pre-wrap;
+            word-break: break-all;
+        }
+        .loading {
+            color: #666;
+            font-style: italic;
+        }
+        .error {
+            margin-top: 20px;
+            padding: 15px;
+            background: #f8d7da;
+            color: #721c24;
+            border-radius: 6px;
+            display: none;
+        }
+        .error.show {
+            display: block;
+        }
+        .error-code {
+            font-weight: bold;
+            margin-bottom: 5px;
+        }
+        .params-container {
+            display: flex;
+            gap: 15px;
+            margin-bottom: 20px;
+            align-items: center;
+            flex-wrap: wrap;
+        }
+        .param-group {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .param-label {
+            font-size: 14px;
+            color: #333;
+        }
+        .param-input {
+            width: 100px;
+            padding: 8px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            font-size: 14px;
+        }
+        .cluster-summary {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 15px;
+            margin-bottom: 20px;
+        }
+        .summary-card {
+            background: #f8f9fa;
+            padding: 15px;
+            border-radius: 6px;
+            text-align: center;
+        }
+        .summary-value {
+            font-size: 24px;
+            font-weight: bold;
+            color: #4a9eff;
+        }
+        .summary-label {
+            font-size: 12px;
+            color: #666;
+            margin-top: 5px;
+        }
+        .cluster-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 15px;
+            font-size: 14px;
+        }
+        .cluster-table th, .cluster-table td {
+            border: 1px solid #ddd;
+            padding: 8px;
+            text-align: left;
+        }
+        .cluster-table th {
+            background: #f8f9fa;
+        }
+        .noise-row {
+            background: #fff3cd;
+        }
+    </style>
+</head>
+<body>
+    <h1>WASM Analysis Tools</h1>
+    <div class="container">
+        <div class="tab-container">
+            <button class="tab-btn active" data-tab="file">File Processing</button>
+            <button class="tab-btn" data-tab="cluster">HDBSCAN Clustering</button>
+        </div>
+
+        <!-- File Processing Tab -->
+        <div id="file-tab" class="tab-content active">
+            <input type="file" id="fileInput">
+            <label for="fileInput" class="file-label">Choose File</label>
+            <button class="btn-upload" id="uploadBtn" disabled>Upload to WASM</button>
+
+            <div id="fileName" class="file-name"></div>
+
+            <div id="result" class="result">
+                <div class="result-item">
+                    <span class="result-label">File Size:</span>
+                    <span id="fileSize" class="result-value"></span>
+                </div>
+                <div class="result-item">
+                    <span class="result-label">SHA-256 Hash:</span>
+                    <span id="fileHash" class="result-value"></span>
+                </div>
+                <div class="result-item">
+                    <span class="result-label">Text Content:</span>
+                    <pre id="textContent" class="result-value"></pre>
+                </div>
+            </div>
+
+            <div id="error" class="error">
+                <div id="errorCode" class="error-code"></div>
+                <div id="errorMessage"></div>
+            </div>
+        </div>
+
+        <!-- Clustering Tab -->
+        <div id="cluster-tab" class="tab-content">
+            <input type="file" id="csvInput" accept=".csv,.txt">
+            <label for="csvInput" class="file-label">Choose CSV File</label>
+
+            <div class="params-container">
+                <div class="param-group">
+                    <label class="param-label">Lng Field:</label>
+                    <input type="text" id="lngField" class="param-input" placeholder="lng" value="lng">
+                </div>
+                <div class="param-group">
+                    <label class="param-label">Lat Field:</label>
+                    <input type="text" id="latField" class="param-input" placeholder="lat" value="lat">
+                </div>
+                <div class="param-group">
+                    <label class="param-label">Min Cluster Size:</label>
+                    <input type="number" id="minClusterSize" class="param-input" value="5" min="2">
+                </div>
+                <div class="param-group">
+                    <label class="param-label">Min Samples:</label>
+                    <input type="number" id="minSamples" class="param-input" placeholder="auto">
+                </div>
+                <button class="btn-upload" id="clusterBtn" disabled>Run Clustering</button>
+            </div>
+
+            <div id="clusterFileName" class="file-name"></div>
+
+            <div id="clusterResult" class="result">
+                <div class="cluster-summary">
+                    <div class="summary-card">
+                        <div id="numClusters" class="summary-value">0</div>
+                        <div class="summary-label">Clusters Found</div>
+                    </div>
+                    <div class="summary-card">
+                        <div id="numNoise" class="summary-value">0</div>
+                        <div class="summary-label">Noise Points</div>
+                    </div>
+                    <div class="summary-card">
+                        <div id="totalPoints" class="summary-value">0</div>
+                        <div class="summary-label">Total Points</div>
+                    </div>
+                </div>
+                <div class="result-item">
+                    <span class="result-label">Cluster Assignments:</span>
+                    <table class="cluster-table">
+                        <thead>
+                            <tr>
+                                <th>Point Index</th>
+                                <th>Cluster Label</th>
+                                <th>Probability</th>
+                            </tr>
+                        </thead>
+                        <tbody id="clusterTableBody"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div id="clusterError" class="error">
+                <div id="clusterErrorCode" class="error-code"></div>
+                <div id="clusterErrorMessage"></div>
+            </div>
+        </div>
+    </div>
+
+    <script type="module">
+        import init, { process_file, cluster_csv } from './pkg/wasm_file_upload.js';
+
+        let wasmReady = false;
+
+        async function run() {
+            await init();
+            wasmReady = true;
+            document.getElementById('uploadBtn').textContent = 'Upload to WASM';
+        }
+
+        run();
+
+        // Tab switching
+        document.querySelectorAll('.tab-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+                document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+                btn.classList.add('active');
+                document.getElementById(`${btn.dataset.tab}-tab`).classList.add('active');
+            });
+        });
+
+        // File processing
+        const fileInput = document.getElementById('fileInput');
+        const uploadBtn = document.getElementById('uploadBtn');
+        const fileName = document.getElementById('fileName');
+        const result = document.getElementById('result');
+        const fileSizeEl = document.getElementById('fileSize');
+        const fileHashEl = document.getElementById('fileHash');
+        const textContentEl = document.getElementById('textContent');
+        const errorCodeEl = document.getElementById('errorCode');
+        const errorMessageEl = document.getElementById('errorMessage');
+
+        fileInput.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (file) {
+                fileName.textContent = `Selected: ${file.name}`;
+                uploadBtn.disabled = false;
+                result.classList.remove('show');
+            } else {
+                fileName.textContent = '';
+                uploadBtn.disabled = true;
+            }
+        });
+
+        uploadBtn.addEventListener('click', async () => {
+            const file = fileInput.files[0];
+            if (!file) return;
+
+            uploadBtn.disabled = true;
+            uploadBtn.textContent = 'Processing...';
+
+            try {
+                const arrayBuffer = await file.arrayBuffer();
+                const bytes = new Uint8Array(arrayBuffer);
+
+                const resultJson = await process_file(bytes);
+                const data = JSON.parse(resultJson);
+
+                fileSizeEl.textContent = `${data.size} bytes`;
+                fileHashEl.textContent = data.hash;
+                textContentEl.textContent = data.text;
+
+                result.classList.add('show');
+                document.getElementById('error').classList.remove('show');
+            } catch (err) {
+                try {
+                    const errorData = JSON.parse(err.message);
+                    errorCodeEl.textContent = 'Error Code: ' + errorData.code;
+                    errorMessageEl.textContent = errorData.message;
+                } catch {
+                    errorCodeEl.textContent = 'WASM Error';
+                    errorMessageEl.textContent = err.message;
+                }
+                document.getElementById('error').classList.add('show');
+                result.classList.remove('show');
+            } finally {
+                uploadBtn.disabled = false;
+                uploadBtn.textContent = 'Upload to WASM';
+            }
+        });
+
+        // Clustering
+        const csvInput = document.getElementById('csvInput');
+        const clusterBtn = document.getElementById('clusterBtn');
+        const clusterFileName = document.getElementById('clusterFileName');
+
+        csvInput.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            clusterFileName.textContent = file ? `Selected: ${file.name}` : '';
+            clusterBtn.disabled = !file;
+        });
+
+        clusterBtn.addEventListener('click', async () => {
+            const file = csvInput.files[0];
+            if (!file) return;
+
+            clusterBtn.disabled = true;
+            clusterBtn.textContent = 'Processing...';
+
+            try {
+                const arrayBuffer = await file.arrayBuffer();
+                const bytes = new Uint8Array(arrayBuffer);
+
+                const lngField = document.getElementById('lngField').value || 'lng';
+                const latField = document.getElementById('latField').value || 'lat';
+                const minClusterSize = parseInt(document.getElementById('minClusterSize').value) || 5;
+                const minSamplesInput = document.getElementById('minSamples').value;
+                const minSamples = minSamplesInput ? parseInt(minSamplesInput) : undefined;
+
+                const resultJson = await cluster_csv(bytes, lngField, latField, minClusterSize, minSamples);
+                const data = JSON.parse(resultJson);
+
+                document.getElementById('numClusters').textContent = data.num_clusters;
+                document.getElementById('numNoise').textContent = data.num_noise;
+                document.getElementById('totalPoints').textContent = data.labels.length;
+
+                const tbody = document.getElementById('clusterTableBody');
+                tbody.innerHTML = '';
+                const displayCount = Math.min(100, data.labels.length);
+                for (let i = 0; i < displayCount; i++) {
+                    const tr = document.createElement('tr');
+                    if (data.labels[i] === -1) tr.className = 'noise-row';
+                    tr.innerHTML = `
+                        <td>${i}</td>
+                        <td>${data.labels[i] === -1 ? 'Noise' : data.labels[i]}</td>
+                        <td>${data.probabilities[i].toFixed(4)}</td>
+                    `;
+                    tbody.appendChild(tr);
+                }
+                if (data.labels.length > 100) {
+                    const tr = document.createElement('tr');
+                    tr.innerHTML = `<td colspan="3" style="text-align:center">... and ${data.labels.length - 100} more rows</td>`;
+                    tbody.appendChild(tr);
+                }
+
+                document.getElementById('clusterResult').classList.add('show');
+                document.getElementById('clusterError').classList.remove('show');
+            } catch (err) {
+                try {
+                    const errorData = JSON.parse(err.message);
+                    document.getElementById('clusterErrorCode').textContent = 'Error Code: ' + errorData.code;
+                    document.getElementById('clusterErrorMessage').textContent = errorData.message;
+                } catch {
+                    document.getElementById('clusterErrorCode').textContent = 'WASM Error';
+                    document.getElementById('clusterErrorMessage').textContent = err.message;
+                }
+                document.getElementById('clusterError').classList.add('show');
+                document.getElementById('clusterResult').classList.remove('show');
+            } finally {
+                clusterBtn.disabled = false;
+                clusterBtn.textContent = 'Run Clustering';
+            }
+        });
+    </script>
+</body>
+</html>

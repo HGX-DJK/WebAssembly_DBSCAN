@@ -1,0 +1,933 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HDBSCAN 空间聚类分析 - 专业地理数据平台</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <style>
+        :root {
+            --primary: #6366f1;
+            --primary-glow: rgba(99, 102, 241, 0.5);
+            --secondary: #8b5cf6;
+            --accent: #f43f5e;
+            --bg-dark: #0f172a;
+            --glass-bg: rgba(255, 255, 255, 0.08);
+            --glass-border: rgba(255, 255, 255, 0.12);
+            --text-main: #f8fafc;
+            --text-dim: #94a3b8;
+        }
+
+        * {
+            box-sizing: border-box;
+            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        body {
+            font-family: 'Outfit', -apple-system, sans-serif;
+            margin: 0;
+            padding: 20px;
+            background: radial-gradient(circle at top right, #1e1b4b, #0f172a);
+            background-attachment: fixed;
+            color: var(--text-main);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        .container {
+            width: 100%;
+            max-width: 1300px;
+            background: var(--glass-bg);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid var(--glass-border);
+            border-radius: 32px;
+            padding: 40px;
+            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+            animation: fadeIn 0.8s ease-out;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        h1 {
+            font-weight: 700;
+            letter-spacing: -0.02em;
+            margin: 0 0 8px 0;
+            text-align: center;
+            background: linear-gradient(135deg, #a5b4fc, #e879f9);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            font-size: 2.5rem;
+        }
+
+        .subtitle {
+            color: var(--text-dim);
+            text-align: center;
+            margin-bottom: 40px;
+            font-weight: 400;
+        }
+
+        .info-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+            margin-bottom: 30px;
+        }
+
+        .info-box {
+            background: rgba(255, 255, 255, 0.03);
+            border: 1px solid var(--glass-border);
+            padding: 24px;
+            border-radius: 20px;
+        }
+
+        .info-box h3 {
+            margin: 0 0 12px 0;
+            color: var(--primary);
+            font-size: 1.1rem;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .info-box p {
+            margin: 0;
+            color: var(--text-dim);
+            font-size: 0.9rem;
+            line-height: 1.6;
+        }
+
+        .tip {
+            background: rgba(99, 102, 241, 0.1);
+            border-radius: 12px;
+            padding: 12px 16px;
+            margin-top: 16px;
+            font-size: 0.85rem;
+            color: #c7d2fe;
+            border-left: 3px solid var(--primary);
+        }
+
+        .main-content {
+            display: grid;
+            grid-template-columns: 350px 1fr;
+            gap: 32px;
+            margin-bottom: 32px;
+            align-items: stretch;
+        }
+
+        /* Forms */
+        .left-panel {
+            display: flex;
+            flex-direction: column;
+            gap: 24px;
+        }
+
+        .panel-card {
+            background: rgba(255, 255, 255, 0.02);
+            border: 1px solid var(--glass-border);
+            border-radius: 24px;
+            padding: 24px;
+        }
+
+        .upload-section {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 32px 24px;
+            border: 2px dashed var(--glass-border);
+            background: rgba(255, 255, 255, 0.01);
+            border-radius: 24px;
+            cursor: pointer;
+            position: relative;
+        }
+
+        .upload-section:hover {
+            border-color: var(--primary);
+            background: rgba(99, 102, 241, 0.05);
+        }
+
+        #fileInput {
+            position: absolute;
+            width: 0.1px;
+            height: 0.1px;
+            opacity: 0;
+            overflow: hidden;
+            z-index: -1;
+        }
+
+        .file-label {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 12px;
+            cursor: pointer;
+            color: var(--text-main);
+        }
+
+        .upload-icon {
+            font-size: 2.5rem;
+            margin-bottom: 8px;
+            filter: drop-shadow(0 0 10px var(--primary-glow));
+        }
+
+        .file-label-text {
+            padding: 12px 24px;
+            background: var(--primary);
+            border-radius: 12px;
+            font-weight: 600;
+            font-size: 0.9rem;
+            box-shadow: 0 10px 20px -5px var(--primary-glow);
+        }
+
+        .file-label-text:hover {
+            transform: translateY(-2px);
+            background: #4f46e5;
+        }
+
+        .file-name {
+            margin-top: 16px;
+            color: var(--text-dim);
+            font-size: 0.85rem;
+            font-style: italic;
+        }
+
+        .sample-data-link {
+            margin-top: 20px;
+            color: var(--primary);
+            text-decoration: none;
+            font-size: 0.85rem;
+            padding: 8px 16px;
+            border-radius: 10px;
+            background: rgba(255, 255, 255, 0.03);
+            border: 1px solid var(--glass-border);
+        }
+
+        .sample-data-link:hover {
+            background: rgba(255, 255, 255, 0.08);
+            border-color: var(--primary);
+            color: var(--text-main);
+        }
+
+        .param-group {
+            margin-bottom: 20px;
+            position: relative;
+        }
+
+        .param-group label {
+            display: block;
+            font-weight: 500;
+            color: var(--text-dim);
+            margin-bottom: 8px;
+            font-size: 0.85rem;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+        }
+
+        .param-group input {
+            width: 100%;
+            background: rgba(0, 0, 0, 0.2);
+            border: 1px solid var(--glass-border);
+            border-radius: 12px;
+            padding: 12px 16px;
+            color: white;
+            font-family: inherit;
+            font-size: 1rem;
+        }
+
+        .param-group input:focus {
+            outline: none;
+            border-color: var(--primary);
+            background: rgba(0, 0, 0, 0.3);
+            box-shadow: 0 0 0 4px rgba(99, 102, 241, 0.15);
+        }
+
+        .mode-badge {
+            position: absolute;
+            right: 12px;
+            top: 38px;
+            padding: 2px 8px;
+            border-radius: 6px;
+            font-size: 0.7rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            background: #10b981;
+            color: white;
+        }
+
+        .mode-badge.hdbscan { background: #8b5cf6; }
+        .mode-badge.dbscan { background: #3b82f6; }
+
+        .btn-cluster {
+            width: 100%;
+            padding: 18px;
+            background: linear-gradient(135deg, var(--primary), var(--secondary));
+            color: white;
+            border: none;
+            border-radius: 16px;
+            font-size: 1.1rem;
+            font-weight: 600;
+            cursor: pointer;
+            box-shadow: 0 15px 30px -10px var(--primary-glow);
+        }
+
+        .btn-cluster:hover:not(:disabled) {
+            transform: translateY(-2px);
+            filter: brightness(1.1);
+            box-shadow: 0 20px 40px -10px var(--primary-glow);
+        }
+
+        .btn-cluster:disabled {
+            background: #334155;
+            color: #64748b;
+            cursor: not-allowed;
+            box-shadow: none;
+        }
+
+        .result-panel {
+            height: 100%;
+        }
+
+        #map {
+            height: 100%;
+            min-height: 600px;
+            border-radius: 24px;
+            border: 1px solid var(--glass-border);
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.3);
+            z-index: 1;
+        }
+
+        .dashboard-results {
+            display: flex;
+            flex-direction: column;
+            gap: 24px;
+            animation: slideUp 0.6s ease-out;
+        }
+
+        @keyframes slideUp {
+            from { opacity: 0; transform: translateY(30px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .summary-cards {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 20px;
+        }
+
+        .summary-card {
+            background: rgba(255, 255, 255, 0.03);
+            border: 1px solid var(--glass-border);
+            padding: 24px 16px;
+            border-radius: 20px;
+            text-align: center;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .summary-card::after {
+            content: '';
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            width: 100%;
+            height: 4px;
+            opacity: 0.6;
+        }
+
+        .card-clusters::after { background: #818cf8; box-shadow: 0 0 15px #818cf8; }
+        .card-noise::after { background: #fb7185; box-shadow: 0 0 15px #fb7185; }
+        .card-total::after { background: #38bdf8; box-shadow: 0 0 15px #38bdf8; }
+
+        .summary-value {
+            font-size: 2.8rem;
+            font-weight: 800;
+            line-height: 1;
+            margin-bottom: 8px;
+            letter-spacing: -0.02em;
+        }
+
+        .summary-label {
+            font-size: 0.75rem;
+            color: var(--text-dim);
+            text-transform: uppercase;
+            letter-spacing: 0.1em;
+            font-weight: 600;
+        }
+
+        /* Results Bottom Layout (Legend + Table) */
+        .results-bottom {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 24px;
+            margin-top: 24px;
+            align-items: stretch;
+        }
+
+        /* Legend Grid */
+        .legend {
+            display: grid;
+            grid-template-columns: repeat(5, 1fr);
+            gap: 12px;
+            padding: 24px;
+            background: rgba(255, 255, 255, 0.02);
+            border-radius: 20px;
+            border: 1px solid var(--glass-border);
+            height: 400px;
+            overflow-y: auto;
+            align-content: start;
+        }
+
+        .legend-item {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+            padding: 10px 8px;
+            background: linear-gradient(145deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.03));
+            border: 1px solid var(--glass-border);
+            border-radius: 12px;
+            font-size: 0.75rem;
+            color: var(--text-main);
+            font-weight: 600;
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            cursor: default;
+        }
+
+        .legend-item:hover {
+            background: rgba(255, 255, 255, 0.12);
+            border-color: rgba(255, 255, 255, 0.3);
+            transform: scale(1.05);
+            z-index: 10;
+        }
+
+        .legend-color {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            flex-shrink: 0;
+            box-shadow: 0 0 12px currentColor;
+        }
+
+        /* Results Table */
+        .table-container {
+            margin-top: 0;
+            border-radius: 20px;
+            overflow-y: auto;
+            border: 1px solid var(--glass-border);
+            background: rgba(0, 0, 0, 0.2);
+            height: 400px;
+        }
+
+        .cluster-table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+
+        .cluster-table th {
+            background: rgba(26, 31, 46, 0.98);
+            backdrop-filter: blur(10px);
+            padding: 20px;
+            text-align: left;
+            font-size: 0.95rem;
+            font-weight: 700;
+            color: var(--text-main);
+            text-transform: none;
+            letter-spacing: 0.02em;
+            position: sticky;
+            top: 0;
+            z-index: 5;
+            border-bottom: 2px solid var(--glass-border);
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+        }
+
+        .cluster-table td {
+            padding: 14px 20px;
+            border-top: 1px solid var(--glass-border);
+            font-size: 0.95rem;
+            color: var(--text-main);
+        }
+
+        .cluster-badge {
+            display: inline-block;
+            padding: 4px 10px;
+            border-radius: 8px;
+            font-size: 0.75rem;
+            font-weight: 700;
+            background: rgba(255, 255, 255, 0.1);
+            color: white;
+            min-width: 60px;
+            text-align: center;
+        }
+
+        .error-section {
+            background: rgba(244, 63, 94, 0.1);
+            border: 1px solid #f43f5e;
+            padding: 16px;
+            border-radius: 16px;
+            display: none;
+            margin-top: 20px;
+        }
+
+        .error-section.show { display: block; animation: shake 0.4s ease; }
+
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            25% { transform: translateX(-5px); }
+            75% { transform: translateX(5px); }
+        }
+
+        .leaflet-popup-content-wrapper {
+            background: rgba(15, 23, 42, 0.95);
+            backdrop-filter: blur(10px);
+            color: white;
+            border-radius: 16px;
+            border: 1px solid var(--glass-border);
+        }
+        .leaflet-popup-tip { background: rgba(15, 23, 42, 0.95); }
+
+        /* Scrollbar */
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: var(--glass-border); border-radius: 10px; }
+        ::-webkit-scrollbar-thumb:hover { background: var(--text-dim); }
+        @media (max-width: 900px) {
+            .main-content {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>HDBSCAN 空间聚类分析</h1>
+        <p class="subtitle">基于 WebAssembly 的高性能聚类算法 | 上海地理数据可视化</p>
+
+        <div class="info-grid">
+            <div class="info-box">
+                <h3>使用说明</h3>
+                <p>
+                    1. 选择或加载示例数据<br>
+                    2. 调整参数执行分析<br>
+                    3. 在地图上查看聚类结果
+                </p>
+            </div>
+            <div class="info-box">
+                <h3>💡 提示</h3>
+                <p>
+                    - <strong>HDBSCAN</strong> 模式：留空 epsilon，算法自动识别不同密度的聚类。<br>
+                    - <strong>DBSCAN</strong> 模式：填写 epsilon，通过固定距离阈值强制聚类。
+                </p>
+            </div>
+        </div>
+
+        <div class="main-content">
+            <div class="left-panel">
+                <div class="panel-card upload-section" onclick="document.getElementById('fileInput').click()">
+                    <input type="file" id="fileInput" accept=".csv,.txt">
+                    <div class="file-label">
+                        <span class="upload-icon">📁</span>
+                        <span class="file-label-text">选择本地 CSV 文件</span>
+                    </div>
+                    <p class="file-name" id="fileName">或将文件拖拽至此 (仅支持 CSV)</p>
+                    <a class="sample-data-link" id="loadSampleData" onclick="event.stopPropagation()">✨ 加载上海热点示例数据 (50点)</a>
+                </div>
+
+                <div class="panel-card params-section">
+                    <div class="param-group">
+                        <label>经/纬 字段映射</label>
+                        <div style="display: flex; gap: 10px;">
+                            <input type="text" id="lngField" value="lng" placeholder="经度">
+                            <input type="text" id="latField" value="lat" placeholder="纬度">
+                        </div>
+                    </div>
+                    <div class="param-group">
+                        <label>最小聚类大小 (minClusterSize)</label>
+                        <input type="number" id="minClusterSize" value="5" min="2">
+                    </div>
+                    <div class="param-group">
+                        <label>最小样本数 (minSamples)</label>
+                        <input type="number" id="minSamples" value="5" min="1">
+                    </div>
+                    <div class="param-group">
+                        <label>距离阈值 (Epsilon)</label>
+                        <input type="number" id="epsilon" placeholder="自动 (HDBSCAN)" step="0.001" min="0.001">
+                        <div id="modeBadge" class="mode-badge hdbscan">HDBSCAN</div>
+                    </div>
+                </div>
+
+                <button class="btn-cluster" id="clusterBtn" disabled>执行聚类分析</button>
+
+                <div id="loadingSection" class="loading" style="display: none;">
+                    <div class="spinner"></div>
+                    <p>正在处理数据...</p>
+                </div>
+
+                <div class="error-section" id="errorSection">
+                    <div class="error-title" id="errorTitle">错误</div>
+                    <div class="error-message" id="errorMessage"></div>
+                </div>
+            </div>
+
+            <div class="result-panel">
+                <div id="map"></div>
+            </div>
+        </div>
+
+        <!-- 全宽结果展示区 -->
+        <div class="dashboard-results">
+            <div class="summary-cards" id="summaryCards" style="display: none;">
+                <div class="summary-card card-clusters">
+                    <div class="summary-value" id="numClusters">0</div>
+                    <div class="summary-label">聚类数量</div>
+                </div>
+                <div class="summary-card card-noise">
+                    <div class="summary-value" id="numNoise">0</div>
+                    <div class="summary-label">噪声点</div>
+                </div>
+                <div class="summary-card card-total">
+                    <div class="summary-value" id="totalPoints">0</div>
+                    <div class="summary-label">处理总数</div>
+                </div>
+            </div>
+
+            <div class="results-bottom">
+                <div class="legend" id="legend" style="display: none;"></div>
+                <div class="table-container" id="tableContainer" style="display: none;">
+                    <table class="cluster-table" id="clusterTable">
+                        <thead>
+                            <tr>
+                                <th>地理位置名称</th>
+                                <th>所属聚类</th>
+                            </tr>
+                        </thead>
+                        <tbody id="clusterTableBody"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script type="module">
+        import init, { cluster_csv } from './wasm-file-upload/pkg/wasm_file_upload.js';
+
+        let wasmReady = false;
+        let csvData = null;
+        let parsedData = [];
+        let map = null;
+        let markers = [];
+
+        // 聚类颜色
+        const clusterColors = [
+            '#667eea', '#4facfe', '#43e97b', '#fa709a',
+            '#f6d365', '#f093fb', '#00f2fe', '#a8edea'
+        ];
+
+        // 初始化地图
+        function initMap() {
+            if (map) return;
+            map = L.map('map').setView([31.23, 121.47], 11);
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                attribution: '&copy; OpenStreetMap contributors'
+            }).addTo(map);
+        }
+
+        // 清除地图标记
+        function clearMarkers() {
+            markers.forEach(m => map.removeLayer(m));
+            markers = [];
+        }
+
+        // 添加标记到地图
+        function addMarkers(data) {
+            clearMarkers();
+            const bounds = [];
+
+            data.forEach((item, i) => {
+                const color = item.cluster === -1 ? '#fb7185' : clusterColors[item.cluster % clusterColors.length];
+
+                const marker = L.circleMarker([item.lat, item.lng], {
+                    radius: 7,
+                    fillColor: color,
+                    color: '#fff',
+                    weight: 2,
+                    opacity: 1,
+                    fillOpacity: 0.9
+                });
+
+                const popupContent = `
+                    <div style="padding: 12px;">
+                        <h4 style="margin: 0 0 8px 0; color: ${color}">${item.name}</h4>
+                        <div style="font-size: 11px; opacity: 0.8;">
+                            <span>📍 聚类 ID: ${item.cluster === -1 ? '噪声点' : item.cluster}</span><br>
+                            <span>🌐 经度: ${item.lng}</span><br>
+                            <span>🌐 纬度: ${item.lat}</span>
+                        </div>
+                    </div>
+                `;
+                marker.bindPopup(popupContent);
+                marker.on('mouseover', function(e) {
+                    this.setRadius(10);
+                    this.setStyle({ weight: 4 });
+                });
+                marker.on('mouseout', function(e) {
+                    this.setRadius(7);
+                    this.setStyle({ weight: 2 });
+                });
+                marker.addTo(map);
+                markers.push(marker);
+                bounds.push([item.lat, item.lng]);
+            });
+
+            if (bounds.length > 0) {
+                map.fitBounds(bounds, { padding: [50, 50] });
+            }
+        }
+
+        // 更新图例
+        function updateLegend(numClusters) {
+            const legend = document.getElementById('legend');
+            legend.innerHTML = `
+                <div class="legend-item">
+                    <div class="legend-color" style="background: #fb7185; box-shadow: 0 0 10px #fb7185;"></div>
+                    <span>噪声 (-1)</span>
+                </div>
+            `;
+            for (let i = 0; i < numClusters; i++) {
+                const color = clusterColors[i % clusterColors.length];
+                legend.innerHTML += `
+                    <div class="legend-item">
+                        <div class="legend-color" style="background: ${color}; box-shadow: 0 0 10px ${color}80;"></div>
+                        <span>聚类 ${i}</span>
+                    </div>
+                `;
+            }
+            legend.style.display = 'grid';
+        }
+
+        async function run() {
+            try {
+                await init();
+                wasmReady = true;
+                initMap();
+                document.getElementById('clusterBtn').disabled = false;
+                
+                // 算法模式监听
+                const epsilonInput = document.getElementById('epsilon');
+                const modeBadge = document.getElementById('modeBadge');
+                epsilonInput.addEventListener('input', () => {
+                    if (epsilonInput.value) {
+                        modeBadge.textContent = 'DBSCAN';
+                        modeBadge.className = 'mode-badge dbscan';
+                    } else {
+                        modeBadge.textContent = 'HDBSCAN';
+                        modeBadge.className = 'mode-badge hdbscan';
+                    }
+                });
+            } catch (err) {
+                showError('WASM 加载失败', err.message);
+            }
+        }
+        run();
+
+        // 示例数据
+        const sampleData = `id,name,lng,lat,district
+1,人民广场,121.4737,31.2304,黄浦区
+2,南京东路,121.4801,31.2361,黄浦区
+3,外滩,121.4901,31.2397,黄浦区
+4,豫园,121.4945,31.2276,黄浦区
+5,新天地,121.4874,31.2203,黄浦区
+6,淮海路,121.4739,31.2239,黄浦区
+7,陆家嘴,121.5069,31.2395,浦东新区
+8,东方明珠,121.5099,31.2401,浦东新区
+9,上海中心,121.5011,31.2367,浦东新区
+10,世博园,121.5175,31.2188,浦东新区
+11,迪士尼,121.6720,31.1420,浦东新区
+12,静安寺,121.4545,31.2233,静安区
+13,南京西路,121.4598,31.2289,静安区
+14,中山公园,121.4267,31.2203,长宁区
+15,虹桥机场,121.3411,31.1978,长宁区
+16,虹桥火车站,121.3159,31.1986,长宁区
+17,徐家汇,121.4379,31.1956,徐汇区
+18,交通大学,121.4436,31.2023,徐汇区
+19,衡山路,121.4467,31.2089,徐汇区
+20,龙华寺,121.4548,31.1867,徐汇区
+21,五角场,121.5178,31.2989,杨浦区
+22,复旦大学,121.5102,31.3012,杨浦区
+23,同济大学,121.5033,31.2856,杨浦区
+24,上海站,121.4519,31.2489,静安区
+25,上海南站,121.4289,31.1534,徐汇区
+26,田子坊,121.4702,31.2056,黄浦区
+27,思南路,121.4789,31.2123,黄浦区
+28,长乐路,121.4656,31.2203,黄浦区
+29,愚园路,121.4423,31.2256,长宁区
+30,武康路,121.4356,31.2089,徐汇区
+31,番禺路,121.4289,31.2123,长宁区
+32,新华路,121.4212,31.2156,长宁区
+33,淮海中路,121.4689,31.2156,黄浦区
+34,茂名路,121.4689,31.2256,黄浦区
+35,进贤路,121.4712,31.2189,黄浦区
+36,安福路,121.4423,31.2089,徐汇区
+37,乌鲁木齐路,121.4489,31.2156,徐汇区
+38,永康路,121.4656,31.2056,徐汇区
+39,嘉善路,121.4589,31.2023,徐汇区
+40,襄阳路,121.4512,31.2089,徐汇区
+41,肇嘉浜路,121.4489,31.2023,徐汇区
+42,东平路,121.4534,31.2056,徐汇区
+43,汾阳路,121.4567,31.2023,徐汇区
+44,宝庆路,121.4534,31.2089,徐汇区
+45,复兴中路,121.4656,31.2123,黄浦区
+46,茂名南路,121.4712,31.2189,黄浦区
+47,巨鹿路,121.4598,31.2203,静安区
+48,西藏南路,121.4823,31.2289,黄浦区
+49,斜土路,121.4734,31.2056,黄浦区
+50,打浦路,121.4789,31.1956,黄浦区`;
+
+        // 解析 CSV 数据
+        function parseCSV(text) {
+            const lines = text.trim().split('\n');
+            const headers = lines[0].split(',').map(h => h.trim().toLowerCase());
+            const data = [];
+
+            for (let i = 1; i < lines.length; i++) {
+                const values = lines[i].split(',');
+                const row = {};
+                headers.forEach((h, idx) => {
+                    row[h] = values[idx] ? values[idx].trim() : '';
+                });
+                data.push(row);
+            }
+            return data;
+        }
+
+        document.getElementById('loadSampleData').addEventListener('click', () => {
+            csvData = new TextEncoder().encode(sampleData);
+            parsedData = parseCSV(sampleData);
+            document.getElementById('fileName').textContent = '已加载：上海市50个地点';
+            document.getElementById('clusterBtn').disabled = false;
+        });
+
+        const fileInput = document.getElementById('fileInput');
+        const fileName = document.getElementById('fileName');
+
+        fileInput.addEventListener('change', async (e) => {
+            const file = e.target.files[0];
+            if (file) {
+                const text = await file.text();
+                csvData = new TextEncoder().encode(text);
+                parsedData = parseCSV(text);
+                fileName.textContent = `已选择: ${file.name}`;
+                document.getElementById('clusterBtn').disabled = false;
+            } else {
+                fileName.textContent = '未选择文件';
+                csvData = null;
+                parsedData = [];
+                document.getElementById('clusterBtn').disabled = true;
+            }
+        });
+
+        const clusterBtn = document.getElementById('clusterBtn');
+        const loadingSection = document.getElementById('loadingSection');
+        const summaryCards = document.getElementById('summaryCards');
+        const errorSection = document.getElementById('errorSection');
+        const tableContainer = document.getElementById('tableContainer');
+
+        clusterBtn.addEventListener('click', async () => {
+            if (!wasmReady || !csvData) return;
+
+            const lngField = document.getElementById('lngField').value.toLowerCase() || 'lng';
+            const latField = document.getElementById('latField').value.toLowerCase() || 'lat';
+            const minClusterSize = parseInt(document.getElementById('minClusterSize').value) || 3;
+            const minSamplesInput = document.getElementById('minSamples').value;
+            const minSamples = minSamplesInput ? parseInt(minSamplesInput) : undefined;
+            const epsilonInput = document.getElementById('epsilon').value;
+            const epsilon = epsilonInput ? parseFloat(epsilonInput) : undefined;
+
+            clusterBtn.disabled = true;
+            loadingSection.style.display = 'block';
+            summaryCards.style.display = 'none';
+            errorSection.classList.remove('show');
+            tableContainer.style.display = 'none';
+            clearMarkers();
+
+            try {
+                const resultJson = await cluster_csv(csvData, lngField, latField, minClusterSize, minSamples, epsilon);
+                const result = JSON.parse(resultJson);
+
+                // 将聚类结果与原始数据合并
+                const mergedData = parsedData.map((item, i) => ({
+                    ...item,
+                    cluster: result.labels[i],
+                    name: item.name || item.id || `点 ${i + 1}`
+                }));
+
+                // 更新统计
+                document.getElementById('numClusters').textContent = result.num_clusters;
+                document.getElementById('numNoise').textContent = result.num_noise;
+                document.getElementById('totalPoints').textContent = result.labels.length;
+                summaryCards.style.display = 'grid';
+
+                // 在地图上显示
+                addMarkers(mergedData);
+                updateLegend(result.num_clusters);
+
+                // 更新表格
+                const tbody = document.getElementById('clusterTableBody');
+                tbody.innerHTML = '';
+                
+                // 仅显示前 100 条以保持性能
+                const displayData = mergedData.slice(0, 100);
+                displayData.forEach(item => {
+                    const tr = document.createElement('tr');
+                    if (item.cluster === -1) tr.className = 'noise-row';
+                    
+                    const color = item.cluster === -1 ? '#fb7185' : clusterColors[item.cluster % clusterColors.length];
+                    const label = item.cluster === -1 ? '噪声' : `聚类 ${item.cluster}`;
+                    
+                    tr.innerHTML = `
+                        <td>${item.name}</td>
+                        <td>
+                            <span class="cluster-badge" style="border-left: 4px solid ${color}; background: ${color}20;">
+                                ${label}
+                            </span>
+                        </td>
+                    `;
+                    tbody.appendChild(tr);
+                });
+
+                if (mergedData.length > 100) {
+                    const infoTr = document.createElement('tr');
+                    infoTr.innerHTML = `<td colspan="2" style="text-align:center; color:var(--text-dim); font-size: 0.8rem;">... 仅显示前 100 条记录 ...</td>`;
+                    tbody.appendChild(infoTr);
+                }
+                tableContainer.style.display = 'block';
+
+            } catch (err) {
+                try {
+                    const errorData = JSON.parse(err.message);
+                    showError(`错误码: ${errorData.code}`, errorData.message);
+                } catch {
+                    showError('聚类失败', err.message);
+                }
+            } finally {
+                clusterBtn.disabled = false;
+                loadingSection.style.display = 'none';
+            }
+        });
+
+        function showError(title, message) {
+            document.getElementById('errorTitle').textContent = title;
+            document.getElementById('errorMessage').textContent = message;
+            errorSection.classList.add('show');
+        }
+    </script>
+</body>
+</html>
